@@ -1,0 +1,32 @@
+﻿# Public Telegram channels
+# Write channel usernames below, one per line.
+# Example: channelname
+
+https://t.me/vpnfail_v2ray
+https://t.me/freenetvt
+https://t.me/SOSkeyNET
+https://t.me/V2rayBaaz
+https://t.me/mtproxy_lists
+https://t.me/VlessConfig
+https://t.me/DirectVPN
+https://t.me/PrivateVPNs
+https://t.me/meliproxyy
+https://t.me/daily_configs
+https://t.me/ConfigWireguard
+https://t.me/oneclickvpnkeys
+https://t.me/vpnplusee_free
+https://t.me/v2rayNG_Matsuri
+https://t.me/TurboConfigs
+https://t.me/prrofile_purple
+https://t.me/Outline_Vpn
+https://t.me/ELiV2RAY
+https://t.me/Ln2Ray
+https://t.me/mtmvpn
+https://t.me/V2raySaman
+https://t.me/hi_proxy_iran
+https://t.me/v2rayprotocol
+https://t.me/V2rayNGX
+https://t.me/AZARBAYJAB1
+https://t.me/Outline_ir
+https://t.me/V2rayNG3
+https://t.me/v2ray_Extractor

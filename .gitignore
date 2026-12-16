@@ -1,0 +1,9 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+logs/
+backups/
+tools/
+*.log
+.DS_Store
