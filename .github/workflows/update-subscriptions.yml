@@ -1,0 +1,50 @@
+name: Update V2Ray subscriptions
+
+on:
+  schedule:
+    # GitHub cron is UTC. This runs at 00:00, 05:00, 10:00, 15:00 and 20:00 UTC.
+    # GitHub may delay scheduled jobs during periods of high load.
+    - cron: '0 */5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: v2raypulsexrx-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+
+      - name: Run collection, deduplication and health checks
+        env:
+          PYTHONUNBUFFERED: '1'
+          V2RAYPULSEXRX_WORKERS: '4'
+        run: python -u V2RayPulseXRX_v1.5.0.py all --workers 4
+
+      - name: Publish updated subscription files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add database.json data/
+          if git diff --cached --quiet; then
+            echo "No output changes to publish."
+          else
+            git commit -m "Update subscription data"
+            git push
+          fi
