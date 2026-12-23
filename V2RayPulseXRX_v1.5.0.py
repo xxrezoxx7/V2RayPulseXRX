@@ -31,7 +31,7 @@ from bs4 import BeautifulSoup
 # Integrated collector + Xray tester + safe connection deduplication
 # ==========================================================
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.5"
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
@@ -160,6 +160,9 @@ def read_configs(path):
 
 
 def write_config_files(all_configs, green_configs):
+    all_configs = set(all_configs)
+    green_configs = set(green_configs) & all_configs
+
     all_sorted = sorted(all_configs)
     green_sorted = sorted(green_configs)
 
@@ -856,39 +859,63 @@ def decode_ss_userinfo(userinfo):
     raise ValueError("Invalid Shadowsocks credentials")
 
 
+
 def parse_ss(config):
-    parsed = urlsplit(config)
+    parsed = urlsplit(config.strip())
     query = parse_qs(parsed.query)
 
-    if parsed.hostname and parsed.port and parsed.username:
-        method, password = decode_ss_userinfo(
-            parsed.username
-        )
+    raw = config.strip().split("://", 1)[1]
+    raw = raw.split("#", 1)[0]
+    raw = raw.split("?", 1)[0]
 
-        if parsed.password:
-            password = unquote(parsed.password)
+    def decode_base64(value):
+        value = value.strip()
+        value += "=" * (-len(value) % 4)
+        return base64.b64decode(
+            value,
+            altchars=b"-_",
+            validate=True
+        ).decode("utf-8")
 
-        address = parsed.hostname
-        port = parsed.port
+    method = None
+    password = None
+    address = None
+    port = None
+
+    # Format: ss://method:password@host:port
+    # or: ss://base64(method:password)@host:port
+    if "@" in raw:
+        userinfo, endpoint = raw.rsplit("@", 1)
+
+        try:
+            decoded_userinfo = decode_base64(userinfo)
+            if ":" in decoded_userinfo:
+                userinfo = decoded_userinfo
+        except Exception:
+            pass
+
+        method, password = userinfo.split(":", 1)
+
+        host_port = urlsplit("//" + endpoint)
+        address = host_port.hostname
+        port = host_port.port
 
     else:
-        raw = config.split("://", 1)[1].split("#", 1)[0]
-        raw = raw.split("?", 1)[0]
-
-        decoded = base64.urlsafe_b64decode(
-            raw + "=" * (-len(raw) % 4)
-        ).decode("utf-8")
+        # Legacy format: base64(method:password@host:port)
+        decoded = decode_base64(raw)
 
         if "@" not in decoded:
             raise ValueError("Invalid Shadowsocks URI")
 
         userinfo, endpoint = decoded.rsplit("@", 1)
-        method, password = decode_ss_userinfo(userinfo)
+        method, password = userinfo.split(":", 1)
 
         host_port = urlsplit("//" + endpoint)
-
         address = host_port.hostname
         port = host_port.port
+
+    if not method or not password:
+        raise ValueError("Invalid Shadowsocks method or password")
 
     if not address or not port:
         raise ValueError("Shadowsocks missing address or port")
@@ -911,7 +938,6 @@ def parse_ss(config):
             }]
         }
     }
-
 
 def convert_config(config):
     protocol = protocol_of(config)
@@ -1361,7 +1387,7 @@ def test_xray_connection(xray, outbound):
             ) from error
 
         if check.returncode != 0:
-            detail = (check.stderr or "")[-500:]
+            detail = ((check.stdout or "") + "\n" + (check.stderr or ""))[-1000:]
             raise ConfigValidationError(
                 "Xray rejected this generated config: " + detail
             )
@@ -1623,6 +1649,10 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
     database = copy.deepcopy(load_database())
     records = database["configs"]
 
+    # Preserve previously Green configs if this run cannot validate them.
+    # They are retained, but NOT considered freshly tested.
+    previous_green = read_configs(GREEN_FILE) & set(all_configs)
+
     green = set()
     remove = set()
     counts = Counter()
@@ -1650,6 +1680,7 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
                 "last_seen": now
             }
         )
+
         record["protocol"] = protocol
         record["last_seen"] = now
         record["last_test"] = now
@@ -1659,10 +1690,20 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
             record["last_error"] = detail
             record["test_status"] = "unsupported_or_invalid"
             counts["unsupported"] += 1
-            logger.warning(
-                "[%s/%s] %s: unsupported; retained in All (%s)",
-                index, len(ordered), protocol, detail[:120]
-            )
+
+            if config in previous_green:
+                green.add(config)
+                logger.warning(
+                    "[%s/%s] %s: kept in Green from previous run; "
+                    "NOT revalidated this run (%s)",
+                    index, len(ordered), protocol, detail[:120]
+                )
+            else:
+                logger.warning(
+                    "[%s/%s] %s: unsupported; retained in All, not Green (%s)",
+                    index, len(ordered), protocol, detail[:120]
+                )
+
             return
 
         if status == "failed":
@@ -1673,8 +1714,6 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
             counts["failed"] += 1
             consecutive_failures += 1
 
-            # Network health is checked at batch boundaries before failed
-            # results are committed to the staged database.
             logger.warning(
                 "[%s/%s] %s: FAILED (%s/%s): %s",
                 index, len(ordered), protocol,
@@ -1684,6 +1723,7 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
             if failures >= MAX_CONSECUTIVE_FAILURES:
                 remove.add(config)
                 counts["removed"] += 1
+
             return
 
         if status == "success":
@@ -1694,13 +1734,17 @@ def run_green(all_configs, workers=DEFAULT_WORKERS):
             record.pop("last_error", None)
             counts["success"] += 1
             consecutive_failures = 0
+
             logger.info(
                 "[%s/%s] %s: GREEN (%s)",
                 index, len(ordered), protocol, detail
             )
+
             return
 
-        raise InfrastructureError(f"Unknown worker result status: {status}")
+        raise InfrastructureError(
+            f"Unknown worker result status: {status}"
+        )
 
     # Submit bounded batches rather than creating thousands of pending futures.
     # Results are held temporarily until the batch is complete. If many tests
