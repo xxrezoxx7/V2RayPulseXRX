@@ -1130,6 +1130,7 @@ def locate_xray():
     return None
 
 
+
 def download_xray():
     system = platform.system().lower()
     machine = platform.machine().lower()
@@ -1137,6 +1138,7 @@ def download_xray():
     if system == "windows":
         asset_name = "Xray-windows-64.zip"
         executable_name = "xray.exe"
+
     elif system == "linux":
         if machine not in ("x86_64", "amd64"):
             raise RuntimeError(
@@ -1145,77 +1147,74 @@ def download_xray():
 
         asset_name = "Xray-linux-64.zip"
         executable_name = "xray"
+
     else:
         raise RuntimeError(
             f"Automatic Xray download unsupported: {system}"
         )
 
-    api = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+    # Download the official latest release directly.
+    # This avoids GitHub API rate limits.
+    download_url = (
+        "https://github.com/XTLS/Xray-core/"
+        f"releases/latest/download/{asset_name}"
+    )
+
+    logger.info(
+        "Downloading official Xray release directly: %s",
+        asset_name
+    )
 
     response = requests.get(
-        api,
-        headers={"Accept": "application/vnd.github+json"},
-        timeout=30
+        download_url,
+        timeout=180,
+        allow_redirects=True
     )
     response.raise_for_status()
 
-    release = response.json()
-
-    asset = next(
-        (
-            item for item in release.get("assets", [])
-            if item.get("name") == asset_name
-        ),
-        None
-    )
-
-    if not asset:
-        raise RuntimeError(
-            f"Official release asset not found: {asset_name}"
-        )
-
-    download = requests.get(
-        asset["browser_download_url"],
-        timeout=120
-    )
-    download.raise_for_status()
-
     archive = TOOLS / asset_name
-    archive.write_bytes(download.content)
+    temporary_archive = TOOLS / (asset_name + ".part")
 
-    target_dir = TOOLS / "xray_core"
-    target_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        temporary_archive.write_bytes(response.content)
+        temporary_archive.replace(archive)
 
-    with zipfile.ZipFile(archive) as zf:
-        member = next(
-            (
-                item for item in zf.namelist()
-                if Path(item).name == executable_name
-            ),
-            None
-        )
+        target_dir = TOOLS / "xray_core"
+        target_dir.mkdir(parents=True, exist_ok=True)
 
-        if not member:
-            raise RuntimeError(
-                "Xray executable not found inside official archive"
+        with zipfile.ZipFile(archive) as zf:
+            member = next(
+                (
+                    item for item in zf.namelist()
+                    if Path(item).name == executable_name
+                ),
+                None
             )
 
-        target = target_dir / executable_name
+            if not member:
+                raise RuntimeError(
+                    "Xray executable not found inside official archive"
+                )
 
-        with zf.open(member) as source:
-            target.write_bytes(source.read())
+            target = target_dir / executable_name
 
-    archive.unlink(missing_ok=True)
+            with zf.open(member) as source:
+                target.write_bytes(source.read())
+
+    finally:
+        temporary_archive.unlink(missing_ok=True)
+        archive.unlink(missing_ok=True)
 
     if os.name != "nt":
         target.chmod(0o755)
 
     logger.info(
-        "Downloaded official Xray release: %s",
-        release.get("tag_name", "unknown")
+        "Official Xray downloaded successfully: %s",
+        response.url
     )
 
     return target
+
 
 
 def get_xray():
