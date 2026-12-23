@@ -1350,7 +1350,7 @@ def test_xray_connection(xray, outbound):
         try:
             check = subprocess.run(
                 [str(xray), "run", "-test", "-c", temp_file],
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=10,
                 text=True
