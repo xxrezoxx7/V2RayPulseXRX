@@ -35,7 +35,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: '1'
           V2RAYPULSEXRX_WORKERS: '4'
-        run: python -u V2RayPulseXRX_v1.5.0.py all --workers 4
+        run: python -u V2RayPulseXRX_v1.6.0.py all --workers 4
 
       - name: Publish updated subscription files
         run: |
