@@ -1,4 +1,3 @@
-
 name: Update V2Ray subscriptions
 
 on:
@@ -37,23 +36,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Run collection, deduplication and health checks
+      - name: Run collection, deduplication and multi-engine health checks
         env:
           PYTHONUNBUFFERED: '1'
           V2RAYPULSEXRX_WORKERS: '4'
         run: |
-          python -u V2RayPulseXRX_v1.6.0.py all --workers 4
+          python -u V2RayPulseXRX_v1.7.0.py all --workers 4
 
       - name: Publish updated subscription files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add database.json data/
-
-          if git diff --cached --quiet; then
-            echo "No output changes to publish."
-          else
-            git commit -m "Update subscription data"
-            git push
-          fi
