@@ -664,21 +664,47 @@ def test_xray_connection(xray,outbound):
             except Exception: pass
 
 
+# Direct-internet health checks. These are ONLY for the runner's own internet
+# connectivity; proxy/config tests continue using TEST_HOST/TEST_PATH above.
+# Each endpoint has its own expected response so captive-portal pages are not
+# mistaken for a healthy internet connection.
+PREFLIGHT_ENDPOINTS = (
+    ("Google", "https://www.gstatic.com/generate_204", 204, None),
+    ("Cloudflare", "https://cp.cloudflare.com/generate_204", 204, None),
+    ("Microsoft", "https://www.msftconnecttest.com/connecttest.txt", 200, "Microsoft Connect Test"),
+    ("Apple", "https://captive.apple.com/hotspot-detect.html", 200, "Success"),
+    ("Mozilla", "https://detectportal.firefox.com/success.txt", 200, "success"),
+)
+
+
 def preflight():
-    try: r=requests.get(f"https://{TEST_HOST}{TEST_PATH}",headers=HEADERS,timeout=12)
-    except requests.RequestException as e: raise InfrastructureError(f"Direct internet preflight failed: {e}") from e
-    if r.status_code!=204: raise InfrastructureError(f"Direct preflight expected HTTP 204, got {r.status_code}")
-    log.info("Direct network preflight passed (HTTP 204)")
+    failures=[]
+    for name,url,expected_status,expected_body in PREFLIGHT_ENDPOINTS:
+        try:
+            r=requests.get(url,headers=HEADERS,timeout=(5,8),allow_redirects=True)
+            if r.status_code!=expected_status:
+                raise ValueError(f"expected HTTP {expected_status}, got {r.status_code}")
+            if expected_body and expected_body.lower() not in r.text.lower():
+                raise ValueError("response body did not contain the expected verification text")
+            log.info("Direct network preflight passed via %s (HTTP %d)",name,r.status_code)
+            return
+        except (requests.RequestException,ValueError) as e:
+            failures.append(f"{name}: {type(e).__name__}: {str(e)[:180]}")
+            log.warning("Preflight endpoint failed: %s (%s)",name,e)
+    raise InfrastructureError("All 5 direct-internet preflight endpoints failed: " + " | ".join(failures))
 
 
 def preflight_retry():
+    # Each attempt checks all five independent providers in order and succeeds
+    # as soon as any one endpoint returns its expected response.
     try: preflight(); return
-    except InfrastructureError as e: log.warning("Preflight failed: %s",e)
+    except InfrastructureError as e: log.warning("Preflight round failed: %s",e)
     for i in range(1,NETWORK_MAX_RETRIES+1):
-        log.warning("Waiting %ds for internet recovery (%d/%d)",NETWORK_RETRY_INTERVAL,i,NETWORK_MAX_RETRIES); time.sleep(NETWORK_RETRY_INTERVAL)
+        log.warning("Waiting %ds before checking all 5 endpoints again (%d/%d)",NETWORK_RETRY_INTERVAL,i,NETWORK_MAX_RETRIES)
+        time.sleep(NETWORK_RETRY_INTERVAL)
         try: preflight(); return
-        except InfrastructureError as e: log.warning("Retry failed: %s",e)
-    raise InfrastructureError("Internet unavailable; aborting without updating failure counters")
+        except InfrastructureError as e: log.warning("Preflight retry round %d failed: %s",i,e)
+    raise InfrastructureError("Internet unavailable on all 5 endpoints after retries; aborting without updating failure counters")
 
 
 def test_one(engines,c):
